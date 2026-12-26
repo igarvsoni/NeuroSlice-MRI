@@ -1,0 +1,12 @@
+__pycache__/
+.venv/
+private/
+data/
+outputs/
+*.nii
+*.nii.gz
+*.dcm
+*.pth
+*.pt
+*.csv
+.env

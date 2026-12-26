@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en" data-mode="browser">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Explore brain MRI in three linked planes and 3D. Review segmentation masks and volume sensitivity locally in your browser.">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; form-action 'none'; object-src 'none'; base-uri 'none'">
+<title>NeuroSlice · MRI segmentation viewer</title>
+<link rel="stylesheet" href="./style.css"><link rel="icon" href="data:,">
+<script type="module" src="./app.js"></script>
+</head>
+<body>
+<header>
+  <div class="brand"><svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M15 5C8 4 5 12 4 19S8 32 15 30M21 5C28 4 31 12 32 19S28 32 21 30M15 10Q8 11 9 21Q10 26 15 25M21 10Q28 11 27 21Q26 26 21 25M15 15V20M21 15V20"/></svg>NeuroSlice</div>
+  <span class="sub">MRI workspace</span><span class="spacer"></span>
+  <span class="local"><span></span>On device</span>
+  <button id="guide" class="guide">How to use</button>
+  <button id="open" class="primary"><i data-icon="upload"></i>Open MRI</button>
+  <button id="export" disabled><i data-icon="download"></i>Export report</button>
+</header>
+<main>
+  <section class="workstation">
+    <nav>
+      <h1 id="name">Synthetic study</h1>
+      <button id="restore" hidden>Load demo</button>
+      <div class="segments" aria-label="MRI sequence" role="group">
+        <button data-channel="0">T1</button><button data-channel="1" aria-pressed="true">T1ce</button><button data-channel="2">T2</button><button data-channel="3">FLAIR</button>
+      </div>
+      <span class="spacer"></span>
+      <button class="icon" id="cross" aria-label="Crosshairs" aria-pressed="true" title="Show or hide crosshairs"><i data-icon="cross"></i></button>
+      <button class="icon" id="reset" aria-label="Reset views" title="Reset views"><i data-icon="reset"></i></button>
+    </nav>
+    <div id="views" aria-live="off"></div>
+    <div class="adjustments">
+      <label for="brightness">Brightness</label><input id="brightness" type="range" min="50" max="180" value="100"><output id="bright">100%</output>
+      <label for="contrast">Contrast</label><input id="contrast" type="range" min="50" max="180" value="100"><output id="contrastValue">100%</output>
+    </div>
+    <div class="foot"><span id="study"></span><span>Research use only</span></div>
+  </section>
+  <aside>
+    <section>
+      <h2>Tumour volumes</h2>
+      <div class="total"><b id="wt">—</b> mL</div>
+      <div class="label">Whole tumour</div>
+      <div class="distribution" aria-hidden="true"><span></span><span></span><span></span></div>
+      <div class="metric"><span>Tumour core</span><strong id="tc"></strong><small id="tcr"></small></div>
+      <div class="metric"><span>Enhancing tumour</span><strong id="et"></strong><small id="etr"></small></div>
+      <div class="label" id="ratioNote">Percentages relative to whole tumour</div>
+    </section>
+    <section>
+      <h2>Segmentation <button id="toggle" class="text">Hide all</button></h2>
+      <div id="layers"></div>
+      <label class="line" for="opacity">Overlay opacity <span id="alpha">65%</span></label>
+      <input id="opacity" type="range" min="0" max="100" value="65">
+    </section>
+    <section>
+      <h2>Volume sensitivity <button id="info" class="icon" aria-label="Explain sensitivity"><i data-icon="info"></i></button></h2>
+      <div class="stress"><div>−1 mm<b id="eroded"></b></div><div>+1 mm<b id="dilated"></b></div></div>
+      <div class="label">Simulated whole-tumour boundary shifts</div>
+    </section>
+    <button id="quality"><i data-icon="check"></i><span>Study details &amp; QC</span><i data-icon="chevron"></i></button>
+  </aside>
+</main>
+<div id="loading" role="status">Loading synthetic MRI…</div>
+<dialog id="upload">
+  <h2>Open MRI study <button class="icon close" aria-label="Close">✕</button></h2>
+  <p>Select four distinct NIfTI-1 files (.nii or .nii.gz) from one preoperative study. Use skull-stripped, co-registered UPENN atlas volumes, 240 × 240 × 155, LPS, 1 mm isotropic. Maximum 72 MiB per volume when decompressed, 200 MiB per request.</p>
+  <form id="files">
+    <label>T1<input required name="t1" type="file" accept=".nii,.nii.gz,.gz"></label>
+    <label>T1ce<input required name="t1ce" type="file" accept=".nii,.nii.gz,.gz"></label>
+    <label>T2<input required name="t2" type="file" accept=".nii,.nii.gz,.gz"></label>
+    <label>FLAIR<input required name="flair" type="file" accept=".nii,.nii.gz,.gz"></label>
+    <label id="maskRow">Mask<input required name="mask" type="file" accept=".nii,.nii.gz,.gz"></label>
+    <label class="agree"><input required type="checkbox" name="authorized" value="yes">I verified authorization, de-identification, modalities, preprocessing and alignment for this preoperative study. I confirm it is outside the locked RHUH group, pending UPENN group and other restricted cohorts.</label>
+    <p id="privacy">SegResNet runs locally on CPU. Processing may take several minutes. Reloading clears the current view. Keep exported reports with embedded images private.</p>
+    <div role="status" id="progress"></div><button class="primary" type="submit">Run segmentation</button>
+  </form>
+</dialog>
+<dialog id="details">
+  <h2><span id="title"></span><button class="icon close" aria-label="Close">✕</button></h2>
+  <div id="description"></div>
+</dialog>
+</body>
+</html>
