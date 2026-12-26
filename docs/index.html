@@ -1,84 +1,73 @@
 <!doctype html>
 <html lang="en" data-mode="browser">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Explore brain MRI in three linked planes and 3D. Review segmentation masks and volume sensitivity locally in your browser.">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Explore synthetic multimodal brain MRI, compare segmentation masks and inspect regional performance in NeuroSlice.">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; form-action 'none'; object-src 'none'; base-uri 'none'">
-<title>NeuroSlice · MRI segmentation viewer</title>
-<link rel="stylesheet" href="./style.css"><link rel="icon" href="data:,">
-<script type="module" src="./app.js"></script>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>NeuroSlice MRI · Brain tumour segmentation research</title>
+<link rel="stylesheet" href="./home.css"><link rel="icon" href="data:,">
+<script type="module" src="./home.js"></script>
 </head>
 <body>
-<header>
-  <div class="brand"><svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M15 5C8 4 5 12 4 19S8 32 15 30M21 5C28 4 31 12 32 19S28 32 21 30M15 10Q8 11 9 21Q10 26 15 25M21 10Q28 11 27 21Q26 26 21 25M15 15V20M21 15V20"/></svg>NeuroSlice</div>
-  <span class="sub">MRI workspace</span><span class="spacer"></span>
-  <span class="local"><span></span>On device</span>
-  <button id="guide" class="guide">How to use</button>
-  <button id="open" class="primary"><i data-icon="upload"></i>Open MRI</button>
-  <button id="export" disabled><i data-icon="download"></i>Export report</button>
-</header>
+<header><nav class="wrap">
+<a class="brand" href="./"><svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M15 5C8 4 5 12 4 19S8 32 15 30M21 5C28 4 31 12 32 19S28 32 21 30M15 10Q8 11 9 21Q10 26 15 25M21 10Q28 11 27 21Q26 26 21 25M15 15V20M21 15V20"/></svg>NeuroSlice</a>
+<div class="links"><a href="#performance">Performance</a><a href="#workflow">Workflow</a><a href="https://github.com/igarvsoni/NeuroSlice-MRI" rel="noreferrer">GitHub ↗</a></div>
+<a class="btn small" href="./viewer.html">Open viewer <span>→</span></a>
+</nav></header>
 <main>
-  <section class="workstation">
-    <nav>
-      <h1 id="name">Synthetic study</h1>
-      <button id="restore" hidden>Load demo</button>
-      <div class="segments" aria-label="MRI sequence" role="group">
-        <button data-channel="0">T1</button><button data-channel="1" aria-pressed="true">T1ce</button><button data-channel="2">T2</button><button data-channel="3">FLAIR</button>
-      </div>
-      <span class="spacer"></span>
-      <button class="icon" id="cross" aria-label="Crosshairs" aria-pressed="true" title="Show or hide crosshairs"><i data-icon="cross"></i></button>
-      <button class="icon" id="reset" aria-label="Reset views" title="Reset views"><i data-icon="reset"></i></button>
-    </nav>
-    <div id="views" aria-live="off"></div>
-    <div class="adjustments">
-      <label for="brightness">Brightness</label><input id="brightness" type="range" min="50" max="180" value="100"><output id="bright">100%</output>
-      <label for="contrast">Contrast</label><input id="contrast" type="range" min="50" max="180" value="100"><output id="contrastValue">100%</output>
-    </div>
-    <div class="foot"><span id="study"></span><span>Research use only</span></div>
-  </section>
-  <aside>
-    <section>
-      <h2>Tumour volumes</h2>
-      <div class="total"><b id="wt">—</b> mL</div>
-      <div class="label">Whole tumour</div>
-      <div class="distribution" aria-hidden="true"><span></span><span></span><span></span></div>
-      <div class="metric"><span>Tumour core</span><strong id="tc"></strong><small id="tcr"></small></div>
-      <div class="metric"><span>Enhancing tumour</span><strong id="et"></strong><small id="etr"></small></div>
-      <div class="label" id="ratioNote">Percentages relative to whole tumour</div>
-    </section>
-    <section>
-      <h2>Segmentation <button id="toggle" class="text">Hide all</button></h2>
-      <div id="layers"></div>
-      <label class="line" for="opacity">Overlay opacity <span id="alpha">65%</span></label>
-      <input id="opacity" type="range" min="0" max="100" value="65">
-    </section>
-    <section>
-      <h2>Volume sensitivity <button id="info" class="icon" aria-label="Explain sensitivity"><i data-icon="info"></i></button></h2>
-      <div class="stress"><div>−1 mm<b id="eroded"></b></div><div>+1 mm<b id="dilated"></b></div></div>
-      <div class="label">Simulated whole-tumour boundary shifts</div>
-    </section>
-    <button id="quality"><i data-icon="check"></i><span>Study details &amp; QC</span><i data-icon="chevron"></i></button>
-  </aside>
-</main>
-<div id="loading" role="status">Loading synthetic MRI…</div>
-<dialog id="upload">
-  <h2>Open MRI study <button class="icon close" aria-label="Close">✕</button></h2>
-  <p>Select four distinct NIfTI-1 files (.nii or .nii.gz) from one preoperative study. Use skull-stripped, co-registered UPENN atlas volumes, 240 × 240 × 155, LPS, 1 mm isotropic. Maximum 72 MiB per volume when decompressed, 200 MiB per request.</p>
-  <form id="files">
-    <label>T1<input required name="t1" type="file" accept=".nii,.nii.gz,.gz"></label>
-    <label>T1ce<input required name="t1ce" type="file" accept=".nii,.nii.gz,.gz"></label>
-    <label>T2<input required name="t2" type="file" accept=".nii,.nii.gz,.gz"></label>
-    <label>FLAIR<input required name="flair" type="file" accept=".nii,.nii.gz,.gz"></label>
-    <label id="maskRow">Mask<input required name="mask" type="file" accept=".nii,.nii.gz,.gz"></label>
-    <label class="agree"><input required type="checkbox" name="authorized" value="yes">I verified authorization, de-identification, modalities, preprocessing and alignment for this preoperative study. I confirm it is outside the locked RHUH group, pending UPENN group and other restricted cohorts.</label>
-    <p id="privacy">SegResNet runs locally on CPU. Processing may take several minutes. Reloading clears the current view. Keep exported reports with embedded images private.</p>
-    <div role="status" id="progress"></div><button class="primary" type="submit">Run segmentation</button>
-  </form>
-</dialog>
-<dialog id="details">
-  <h2><span id="title"></span><button class="icon close" aria-label="Close">✕</button></h2>
-  <div id="description"></div>
-</dialog>
-</body>
-</html>
+<section id="overview">
+<div class="wrap hero">
+<div class="intro">
+<div class="kicker"><i></i> MRI research workspace</div>
+<h1>Brain tumour<br><em>segmentation.</em></h1>
+<p>Explore four MRI sequences in sync. Inspect a tumour in 3D, compare masks and see exactly where predictions differ.</p>
+<div class="actions">
+<a class="btn primary" href="./viewer.html">Explore demo <span>→</span></a>
+<a class="btn" id="openStudy" href="./viewer.html#open">Open MRI</a>
+</div>
+<div class="privacy"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg> <span id="mode">Browser review with an existing mask</span></div>
+<a id="ai" href="#local">Run AI segmentation locally ↗</a>
+</div>
+<div class="preview" aria-label="Interactive example using a generated MRI phantom">
+<div class="cap"><strong><i></i> Synthetic MRI</strong><span>Axial &nbsp; / &nbsp; <output id="plane">085</output></span></div>
+<div class="stage"><div class="orbit"></div><div class="grid"></div>
+<div aria-hidden="true" class="orient">R</div><div aria-hidden="true" class="orient right">L</div>
+<div id="brain" role="img" aria-label="Synthetic axial MRI with three coloured tumour regions"></div>
+<div class="badge">1 mm</div>
+</div>
+<div class="sequence" aria-label="Preview sequence" role="group"><button>T1</button><button aria-pressed="true">T1ce</button><button>T2</button><button>FLAIR</button></div>
+<label class="depth">53<input type="range" min="0" max="16" value="8" aria-label="Axial preview slice">117</label>
+</div></div>
+</section>
+<section id="performance" class="wrap block">
+<div class="kicker">01 &nbsp; / &nbsp; Internal evaluation</div>
+<div class="heading"><h2>Model performance</h2>
+<select aria-label="Evaluation group" id="cohort">
+<option value="full">UPENN-GBM · 147 cases</option>
+<option value="batch">BraTS replay · 9 linked cases</option>
+<option value="app">App checkpoint · 2 held-out cases</option>
+</select></div>
+<p id="context"></p>
+<div class="numbers"><div><small>Mean regional Dice</small><strong id="macro"></strong></div>
+<div><small>Whole-tumour volume error¹</small><strong id="mae"></strong></div>
+<div><small>Mean WT HD95</small><strong id="surface"></strong></div>
+<div><small>Independent test cases</small><strong>0</strong></div></div>
+<div class="table"><table><thead><tr><th>Region</th><th>Dice</th><th>Precision</th><th>Sensitivity</th><th>HD95</th><th>Volume error¹</th></tr></thead><tbody id="regional"></tbody></table></div>
+<small>¹ Mean absolute error. HD95 is the larger directed 95th-percentile surface distance. Lower values are better for both. Dice measures overlap.</small>
+<details><summary>What these results can and cannot tell you</summary>
+<p>These are raw predictions from four-channel, 32-filter SegResNet models at epoch 15. Each patient was excluded from fitting the model used to score that patient. One development fold informed model selection. The nine BraTS studies were linked to the 147-patient group using a cross-release mapping. The identifiers have not been independently authenticated. Their scores cannot establish performance on new patients.</p>
+<p>In the nine-case replay, 53% of extra whole-tumour voxels belonged to disconnected predictions with no reference overlap. A high Dice score can still hide a large volume error. The local app uses just the Fold 00 checkpoint. Seven additional app runs on training-exposed cases are excluded from this dashboard.</p>
+<a href="https://www.cancerimagingarchive.net/collection/upenn-gbm/">UPENN-GBM collection ↗</a> &nbsp; <a href="https://www.med.upenn.edu/cbica/brats2020/data.html">BraTS 2020 ↗</a></details>
+</section>
+<section id="workflow" class="wrap block">
+<div class="kicker">02 &nbsp; / &nbsp; Workflow</div>
+<h2>Choose a starting point</h2>
+<div class="paths">
+<article><strong>01</strong><h3>Review a mask</h3><p>Open four aligned NIfTI scans and a segmentation on your device. Check slices, layers and the 3D reconstruction.</p><a href="./viewer.html#open" id="reviewLink">Open files →</a></article>
+<article id="local"><strong>02</strong><h3>Segment four scans</h3><p>Run the local Python edition with the verified private weights. The model uses T1, T1ce, T2 and FLAIR only. No reference mask is needed.</p><a id="run" href="http://127.0.0.1:8765/viewer.html#open" rel="noreferrer">Open running local app →</a><a href="https://github.com/igarvsoni/NeuroSlice-MRI#local-cpu-segmentation">Setup instructions ↗</a></article>
+<article><strong>03</strong><h3>Compare and export</h3><p>Add a matching reference after prediction. Review extra and missed voxels, then save a NIfTI mask or a private PDF.</p><a href="./viewer.html#compare">Try synthetic comparison →</a></article>
+</div>
+</section></main>
+<footer><div class="wrap">NeuroSlice MRI &nbsp; · &nbsp; Research use only. No clinical diagnosis or prognosis. <a href="#overview">Back to top ↑</a></div></footer>
+</body></html>

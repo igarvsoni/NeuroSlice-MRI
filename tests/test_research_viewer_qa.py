@@ -70,6 +70,24 @@ class ViewerTransportTests(unittest.TestCase):
         self.client = server.app.test_client()
         self.origin = f"http://127.0.0.1:{server.PORT}"
 
+    def test_local_pages_and_assets(self):
+        for path in ("/", "/viewer.html"):
+            response = self.client.get(path, base_url=self.origin)
+            self.assertIn(b'data-mode="local"', response.data)
+        for asset in ("analysis.js", "reports.js", "home.js", "preview.webp", "study.js"):
+            with self.client.get("/"+asset, base_url=self.origin) as response:
+                self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.client.get("/server.py", base_url=self.origin).status_code, 404)
+
+    def test_no_reference_allowed_in_segmentation(self):
+        data = {key: (io.BytesIO(key.encode()), key+".nii") for key in (*server.CHANNELS, "mask")}
+        data["authorized"] = "yes"
+        with patch.object(research_viewer, "segment") as predict:
+            response = self.client.post("/api/segment", data=data, base_url=self.origin,
+                                        headers={"Origin": self.origin})
+            self.assertIn(response.status_code, (400, 413))
+            predict.assert_not_called()
+
     def submit(self):
         data = {key: (io.BytesIO(key.encode()), "private-study.nii") for key in server.CHANNELS}
         data["authorized"] = "yes"

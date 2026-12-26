@@ -48,15 +48,19 @@ def headers(response):
 
 
 @app.get('/')
+@app.get('/index.html')
+@app.get('/viewer.html')
 def index():
-    with app.open_resource("../docs/index.html") as stream:
+    name = 'viewer.html' if request.path == '/viewer.html' else 'index.html'
+    with app.open_resource("../docs/" + name) as stream:
         page = stream.read().decode("utf-8")
     return page.replace('data-mode="browser"', 'data-mode="local"')
 
 
 @app.get('/<name>')
 def asset(name):
-    if name not in {"app.js", "surface.js", "study.js", "style.css"}:
+    if name not in {"app.js", "surface.js", "study.js", "style.css", "home.css", "home.js",
+                     "analysis.js", "reports.js", "preview.webp", "viewer.html", "index.html"}:
         abort(404)
     return app.send_static_file(name)
 

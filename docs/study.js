@@ -2,6 +2,7 @@
 import {prepareSurface} from './surface.js';
 
 const limit = 72 * 1024 ** 2;
+const atlas = [[-1,0,0,0],[0,-1,0,239],[0,0,1,0],[0,0,0,1]];
 const shape = [240, 240, 155];
 const [nx, ny, nz] = shape;
 const count = nx * ny * nz;
@@ -42,7 +43,7 @@ function validateGrid(view) {
   check(i16(40) === 3 && shape.every((d,i)=> i16(42+2*i) === d) &&
     (view.getUint8(123)&7) === 2 && shape.every((_,i)=>near(f32(80+i*4),1)),
     'All images must be 240 × 240 × 155 with 1 mm isotropic voxels.');
-  const affine = [-1,0,0,0, 0,-1,0,239, 0,0,1,0];
+  const affine = atlas.slice(0,3).flat();
   let valid = i16(252)>0 || i16(254)>0;
   if (i16(254)>0) valid &&= affine.every((v,i)=>near(f32(280+i*4),v));
   if (i16(252)>0) {
@@ -127,6 +128,7 @@ function measure(mask, support) {
     if (interior) eroded++;
   }
   const warnings = ['Inspect registration and labels visually. A common grid alone cannot establish alignment.'];
+  if(mask.some((v,i)=>v && !support[i]))warnings.push("Some labels fall outside nonzero MRI support. Review the boundaries.");
   const meshes = [];
   for (const label of [1,2,3]) {
     const faces = edges[label];
@@ -157,10 +159,12 @@ function measure(mask, support) {
   const centre = sums.map((s,i)=>wt ? Math.round(s/wt) : Math.floor(shape[i]/2));
   const features = {wt_ml:wt/1000,tc_ml:tc/1000,et_ml:et/1000,voxel_ml:.001,label_counts:counts,
     tc_over_wt:wt?tc/wt:null,et_over_wt:wt?et/wt:null,log1p_wt_ml:Math.log1p(wt/1000)};
-  return {shape,centre,features,warnings,contracted:eroded/1000,
+  return {shape,affine:atlas,centre,features,warnings,contracted:eroded/1000,
     expanded:expanded.reduce((s,v)=>s+Number(v>0),0)/1000,
     surfaces:meshes.map(({label})=>({label})),model:prepareSurface(meshes)};
 }
+
+export function readReference(file) { return readVolume(file,true,null); }
 
 export async function openStudy(form, progress) {
   const support = new Uint8Array(count);

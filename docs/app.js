@@ -1,13 +1,32 @@
+import {compare, demoReference, errorClass, errorColors, nifti, quality, regionNames} from './analysis.js';
+import {download, pdfReport} from './reports.js';
 import {prepareSurface, render} from './surface.js';
 const $ = id => document.getElementById(id);
-const local = document.documentElement.dataset.mode === 'local';
-if (local) {
-  $('maskRow').remove();
-} else {
+const local = document.documentElement.dataset.mode === 'local' &&
+  ['http://127.0.0.1:8765','http://localhost:8765'].includes(location.origin);
+let automatic = local && location.hash !== '#review';
+let reference=null, rows=null, overlay='current', region=0;
+const intro = $('upload').querySelector('p');
+const cpuText = [intro.textContent, $('privacy').textContent];
+function configureForm(){
+  $('switchMode').hidden=!local;
+  $('switchMode').textContent=automatic?'Review an existing mask instead →':'Run local AI instead →';
+  $('files').reset();
+  $('progress').textContent='';
+  $('maskRow').hidden=automatic;
+  $('files').elements.mask.disabled=automatic;
+  $('files').elements.mask.required=!automatic;
+  if(automatic){
+    [intro.textContent,$('privacy').textContent]=cpuText;
+    $('files').querySelector('button').textContent='Run segmentation';
+    return;
+  }
   $('upload').querySelector('p').textContent = 'Select four co-registered, skull-stripped MRI sequences and their existing mask. Use little-endian NIfTI-1 (.nii or .nii.gz), 240 × 240 × 155, UPENN LPS atlas, 1 mm. Mask labels 0, 1, 2 and 3 or 4. Maximum 72 MiB per file.';
   $('privacy').textContent = 'Files stay in this browser. The live viewer measures your supplied mask. Automatic segmentation requires the local Python edition and verified model files. Keep downloaded reports private.';
   $('files').querySelector('button').textContent = 'View study';
 }
+$('switchMode').onclick=()=>{automatic=!automatic;configureForm()};
+configureForm();
 const icons = {
   upload:'M12 16V3m-6 6 6-6 6 6M4 15v5h16v-5',
   download:'M12 3v13m-6-6 6 6 6-6M4 15v5h16v-5',
@@ -143,12 +162,15 @@ function drawSlices() {
       for (let x=0; x<w; x++) {
         const voxel = start + x*stride[p.x];
         const raw = data.images[channel][voxel], label = data.images[4][voxel];
+        const code = overlay==='errors' ? errorClass(label,reference[voxel],region)
+          : overlay==='reference' ? reference[voxel] : label;
+        const tint = overlay==='errors' ? errorColors[code] : layers[code] && colors[code];
         const intensity = raw ? Math.min(255,Math.max(0,((raw-128)*contrast+128)*brightness)) : 0;
         const offset = 4*(y*w+x);
         for (let k = 0; k < 3; k++) {
-          frame.data[offset+k] = layers[label] ? colors[label][k]*alpha + intensity*(1-alpha) : intensity;
+          frame.data[offset+k] = tint ? tint[k]*alpha + intensity*(1-alpha) : intensity;
         }
-        frame.data[offset+3] = intensity || label ? 255 : 0;
+        frame.data[offset+3] = intensity || tint ? 255 : 0;
       }
     }
     ctx.putImageData(frame,0,0);
@@ -220,6 +242,14 @@ document.onkeydown = e => {
 };
 function display(study) {
   data = study;
+  $('loading').hidden=true;
+  setReference(null);
+  data.warnings.push(...quality(data.images[4],data.shape));
+  $('warningBox').hidden=!data.warnings.length;
+  $('warningBox').replaceChildren(...data.warnings.map(msg=>{
+    const p=document.createElement('p'); p.textContent=msg; return p;
+  }));
+  $('compare').disabled=false;
   document.querySelector('.focused button')?.click();
   $('name').textContent = data.demo?'Synthetic study':data.provided?'Local mask':'Local prediction';
   $('study').textContent = data.shape.join(' × ')+' · 1 mm isotropic · LPS';
@@ -271,7 +301,9 @@ $('guide').onclick = () => explain('Explore a study', [
   'Drag the 3D tumour to rotate it. Hide the teal layer to reveal the core. Use brightness, contrast and overlay opacity for visual review. Reset views restores the initial settings.',
   'Volumes include every label even when hidden. The two simulated boundary shifts show how a 1 mm change affects the measurement.',
   local ? 'Open MRI runs the installed SegResNet model on four compatible volumes.' : 'Open MRI reads four NIfTI scans and a matching mask on this device. For automatic segmentation, see the local edition in the NeuroSlice-MRI repository.',
-  'Export report saves the current three slices and measurements. Use de-identified research studies only.'
+  'Compare adds a reference after prediction. In the demo the comparison uses a synthetic shift. Choose a region to see extra, missed and overlapping voxels. Use Largest discrepancy to jump to the axial slice with the most errors.',
+  'Layer visibility affects the 3D model and individual masks. Error overlays always use the full selected region. An em dash means an undefined denominator. Quality notices prompt review and do not measure confidence.',
+  'Downloads saves a NIfTI mask or a report with the current three slices and measurements. Use de-identified research studies only.'
 ]);
 $('open').onclick = () => $('upload').showModal();
 for (const close of document.querySelectorAll('.close')) close.onclick = () => close.closest('dialog').close();
@@ -284,7 +316,8 @@ async function loadDemo() {
     display(parse(await new Response(stream).arrayBuffer()));
     $('loading').hidden = true;
   } catch {
-    $('loading').textContent = 'Could not open the synthetic study. Refresh or open this site in a current browser.';
+    $('loading').hidden=true;
+    if(!data) $('name').textContent='Demo unavailable. Open MRI to start.';
   }
 }
 $('restore').onclick = loadDemo;
@@ -304,16 +337,17 @@ $('files').onsubmit = async event => {
   const dialog = $('upload');
   const controls = event.target.querySelectorAll('input,button');
   controls.forEach(el => el.disabled = true);
-  dialog.querySelector('.close').disabled = true;
+  $('switchMode').disabled = dialog.querySelector('.close').disabled = true;
   dialog.oncancel = e => e.preventDefault();
   $('progress').textContent = 'Checking images and running CPU inference…';
   try {
-    if (!local) {
+    if (!automatic) {
       const {openStudy} = await import('./study.js');
       display(await openStudy(form, message => $('progress').textContent = message));
       dialog.close();
       return;
     }
+    form.delete('mask');
     const response = await fetch('/api/segment',{method:'POST', body:form});
     if (!response.ok) {
       $('progress').textContent = response.status===413?'Upload exceeds 200 MiB.':(await response.json()).error;
@@ -324,14 +358,15 @@ $('files').onsubmit = async event => {
     $('progress').textContent = '';
     dialog.close();
   } catch (error) {
-    $('progress').textContent = !local ? error.message : 'Study could not be processed. Check the local server and input files.';
+    $('progress').textContent = !automatic ? error.message : 'Study could not be processed. Check the local server and input files.';
   } finally {
     controls.forEach(el => el.disabled = false);
-    dialog.querySelector('.close').disabled = false;
+    $('switchMode').disabled = dialog.querySelector('.close').disabled = false;
+    $('files').elements.mask.disabled=automatic;
     dialog.oncancel = null;
   }
 };
-$('export').onclick = () => {
+$('htmlReport').onclick = () => {
   const f = data.features;
   if (!data.demo && !confirm('This report contains private MRI slices and measurements. Save an HTML copy on this device?')) return;
   const report = document.implementation.createHTMLDocument('NeuroSlice · Research report');
@@ -346,6 +381,11 @@ $('export').onclick = () => {
   add('h1','NeuroSlice · '+$('name').textContent);
   notes().slice(0,-1).forEach(text => add('p',text));
   add('h2','Tumour volumes');
+  add('p',settings()+' · '+legend());
+  if(rows) {
+    add('p',$('comparisonNote').textContent);
+    add('pre',JSON.stringify(rows,null,2));
+  }
   add('p','Whole tumour '+ml(f.wt_ml)+' · Core '+ml(f.tc_ml)+' ('+ratio(f.tc_over_wt)+') · Enhancing '+ml(f.et_ml)+' ('+ratio(f.et_over_wt)+')');
   add('p','Simulated whole-tumour contraction '+ml(data.contracted)+' · Expansion '+ml(data.expanded));
   add('h2',document.querySelector('[data-channel][aria-pressed=true]').textContent+' · Axial, coronal and sagittal');
@@ -368,4 +408,106 @@ $('export').onclick = () => {
   link.click();
   setTimeout(()=>URL.revokeObjectURL(link.href),15000);
 };
-loadDemo();
+
+function updateComparison(){
+  $('comparison').hidden=!rows;
+  $('compare').textContent=rows?'End comparison':'Compare';
+  $('compare').setAttribute('aria-pressed',Boolean(rows));
+  if(!rows){
+    $('compareStats').replaceChildren();
+    $('comparisonNote').textContent='';
+    return;
+  }
+  for(const button of document.querySelectorAll('[data-layer]'))
+    button.setAttribute('aria-pressed',button.dataset.layer===overlay);
+  const row=rows[region];
+  $('legend').hidden=overlay!=='errors';
+  $('jump').disabled=row.worst===null;
+  $('jump').textContent=row.worst===null?'No differing voxels':'Largest discrepancy ↗';
+  const metrics={'Dice':ratio(row.dice),'Precision':ratio(row.precision),'Sensitivity':ratio(row.sensitivity),
+    'Extra voxels':row.fp.toLocaleString(),'Missed voxels':row.fn.toLocaleString(),'Δ volume':row.delta.toFixed(3)+' mL'};
+  $('compareStats').replaceChildren(...Object.entries(metrics).map(([label,value])=>{
+    const cell=document.createElement('div'), val=document.createElement('strong');
+    val.textContent=value;cell.append(label,val);return cell;
+  }));
+  $('comparisonNote').textContent=(data.demo?'Simulation with a 5 mm shifted phantom. No AI prediction. ':'Supplied reference. ')+
+    'Scores use full 3D masks. Δ = current minus reference. 3D view and volumes show the current mask.'+
+    (overlay==='errors'?' Layer switches affect 3D only.':'')+
+    (row.dice===null||row.precision===null||row.sensitivity===null?' — means undefined.':'');
+}
+function setReference(ref){
+  rows=ref?compare(data.images[4],ref,data.shape):null;
+  reference=ref;
+  overlay=ref?'errors':'current';
+  region=0;
+  $('region').value='0';
+  updateComparison();
+}
+for(const button of document.querySelectorAll('[data-layer]')){
+  button.onclick=()=>{overlay=button.dataset.layer;updateComparison();drawSlices()};
+}
+$('region').onchange=()=>{region=Number($('region').value);overlay='errors';updateComparison();drawSlices()};
+$('jump').onclick=()=>{cursor[2]=rows[region].worst;overlay='errors';updateComparison();drawSlices()};
+$('compare').onclick=()=>{
+  if(!reference && !data.demo){$('reference').showModal();return}
+  setReference(reference?null:demoReference(data.images[4],data.shape));
+  drawSlices();
+};
+$('reference').onclose=()=>{$('referenceForm').reset();$('refStatus').textContent=''};
+$('refFile').onchange=()=>{$('refCheck').checked=false;$('refStatus').textContent=''};
+$('referenceForm').onsubmit=async e=>{
+  e.preventDefault();
+  const file=$('refFile').files[0], dialog=$('reference');
+  const controls=dialog.querySelectorAll('input,button');
+  controls.forEach(c=>c.disabled=true);
+  dialog.oncancel=e=>e.preventDefault();
+  $('refStatus').textContent='Checking reference and comparing full masks…';
+  try{
+    const {readReference}=await import('./study.js');
+    setReference(await readReference(file));
+    drawSlices();dialog.close();
+  }catch(error){$('refStatus').textContent=error.message}
+  finally{controls.forEach(c=>c.disabled=false);dialog.oncancel=null}
+};
+function settings(){
+  return (overlay==='errors'?'Errors / '+regionNames[region]:overlay==='reference'?'Reference':'Current mask')+
+    ' / '+$('alpha').textContent+' opacity';
+}
+function legend(){
+  if(overlay==='errors')return 'Amber = extra    /    Pink = missed    /    Mint = overlap';
+  return 'Visible layers   '+(['','Violet = non-enhancing core','Teal = peritumoral','Orange = enhancing'].filter((_,i)=>layers[i]).join(' / ')||'None');
+}
+$('export').onclick=()=>{
+  $('downloadInfo').textContent=data.demo?'Synthetic example only. No patient data.':'Keep these files private. They contain study images or segmentations.';
+  $('downloadStatus').textContent='';
+  $('downloads').showModal();
+};
+const filename=()=> 'neuroslice-'+(data.demo?'synthetic':data.provided?'supplied':'prediction');
+$('saveMask').onclick=async()=>{
+  $('saveMask').disabled=true;
+  try{
+    const name=filename();
+    const bytes=nifti(data.images[4],data.shape,data.affine);
+    const blob=new Blob([bytes],{type:'application/octet-stream'});
+    if(typeof CompressionStream==='undefined')download(blob,name+'.nii');
+    else download(await new Response(blob.stream().pipeThrough(new CompressionStream('gzip'))).blob(),name+'.nii.gz');
+  }catch(error){$('downloadStatus').textContent=error.message}
+  finally{$('saveMask').disabled=false}
+};
+$('pdf').onclick=()=>{
+  const active=document.querySelector('.focused button');
+  try{
+    if(active){active.click();drawSlices()}
+    const views=planes.slice(0,3).map(p=>({canvas:p.canvas,label:p.title+'   /   '+(cursor[p.slice]+1)}));
+    download(pdfReport({title:$('name').textContent,study:data,views,
+      sequence:document.querySelector('[data-channel][aria-pressed=true]').textContent,
+      settings:settings(),legend:legend(),comparison:rows,
+      notices:data.warnings.length?data.warnings:['Review all boundaries and alignment. Automated checks cannot establish accuracy.']
+    }),filename()+'.pdf');
+  }catch(error){$('downloadStatus').textContent=error.message}
+  finally{if(active)active.click()}
+};
+loadDemo().then(()=>{
+  if(location.hash==='#open'||location.hash==='#review')$('open').click();
+  if(location.hash==='#compare'&&data?.demo)$('compare').click();
+});
